@@ -70,12 +70,20 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      SUPABASE_SECRET: ${{ secrets.SUPABASE_SECRET }}
     steps:
       - name: Esperar o próximo horário e disparar a próxima execução
         run: |
           agora=$(date +%s)
           proximo=$(( (agora / 600 + 1) * 600 + 120 ))   # próximo múltiplo de 10 min, +2 min
-          sleep $(( proximo - agora ))
+          # botão Sincronizar (16/12): enquanto espera, olha a cada 15 s se há pedido pendente; se houver, dispara já
+          H=(-H "apikey: $SUPABASE_SECRET")
+          case "$SUPABASE_SECRET" in eyJ*) H+=(-H "Authorization: Bearer $SUPABASE_SECRET");; esac
+          while [ "$(date +%s)" -lt "$proximo" ]; do
+            pend=$(curl -s "${H[@]}" "https://jetujppwmyzyfkaflplj.supabase.co/rest/v1/sync_pedido?select=id&status=eq.pendente&limit=1" || true)
+            case "$pend" in *'"id"'*) echo "pedido de sincronizar pendente: dispara agora"; break;; esac
+            sleep 15
+          done
           mais_nova=$(gh run list --workflow atualizar.yml --limit 1 --json databaseId --jq '.[0].databaseId')
           if [ "$mais_nova" = "${{ github.run_id }}" ]; then
             gh workflow run atualizar.yml --ref main
