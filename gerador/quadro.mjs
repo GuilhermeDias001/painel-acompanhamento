@@ -43,21 +43,25 @@ export async function lerDia(ler, aba, ate = 300) {
   return linhas;
 }
 
-// Aba "DOMINGO dd-mm-aaaa": lista à parte de quem trabalha só aos domingos (colunas: A loja, B "HH:MM as HH:MM", C frequência, D CHAVE PIX,
-// E colaborador, F tipo, G valor, H cadastro). NUNCA lê a coluna D (Pix). Devolve as linhas no mesmo formato de lerDia, para juntar ao dia.
+// Aba de domingo: lista à parte de quem trabalha só aos domingos. As colunas são achadas pelo CABEÇALHO (LOJA, HORÁRIO, FREQUÊNCIA/DIA,
+// REPOSIÇÃO = colaborador, VALOR, "PIX" = na verdade o TIPO, OBSERVAÇÃO). NUNCA lê a coluna "CHAVE PIX". Devolve no formato de lerDia.
 export async function lerDomingo(ler, aba, ate = 300) {
-  let a, b;
-  try { a = await ler(aba, `A2:C${ate}`); b = await ler(aba, `E2:H${ate}`); } catch { return null; }
+  let cab;
+  try { cab = (await ler(aba, 'A1:H1'))[0].map(semAcento); } catch { return null; }
+  const col = (...n) => cab.findIndex((t) => n.includes(t));
+  const iLoja = col('LOJA', 'LOJAS'), iHor = col('HORARIO'), iFreq = col('FREQUENCIA', 'DIA'), iNome = col('REPOSICAO'), iValor = col('VALOR'), iTipo = col('PIX'), iObs = col('OBSERVACAO');
+  if (iLoja < 0 || iHor < 0 || iNome < 0) return null;
+  const ler1 = async (i) => (i < 0 ? [] : (await ler(aba, `${letra(i)}2:${letra(i)}${ate}`)).map((l) => l[0]));
+  const [lojas, hors, freqs, nomes, valores, tiposCol, obss] = await Promise.all([iLoja, iHor, iFreq, iNome, iValor, iTipo, iObs].map(ler1));
   const tipos = new Set(['CLT', 'MEI', 'PRESTADOR', 'ELITE', 'BASE']);
   const linhas = [];
-  a.forEach((l, i) => {
-    const loja = txt(l[0]); if (!loja) return;
-    const r = b[i] || [];
-    const m = /(\d{1,2}):(\d{2})\s*(?:as|às|a|-)\s*(\d{1,2}):(\d{2})/i.exec(txt(l[1]));
-    const tipo = txt(r[1]).toUpperCase();
-    linhas.push({ colab: txt(r[0]), status: '', valor: typeof r[2] === 'number' ? r[2] : null, tipo: tipos.has(tipo) ? tipo : '', loja,
+  lojas.forEach((bruta, i) => {
+    const loja = txt(bruta).toUpperCase(); if (!loja) return;
+    const m = /(\d{1,2}):(\d{2})(?::\d{2})?\s*(?:as|às|a|-)\s*(\d{1,2}):(\d{2})/i.exec(txt(hors[i]));
+    const tipo = txt(tiposCol[i]).toUpperCase(), obs = txt(obss[i]);
+    linhas.push({ colab: txt(nomes[i]), status: '', valor: typeof valores[i] === 'number' ? valores[i] : null, tipo: tipos.has(tipo) ? tipo : '', loja,
       entrada: m ? `${m[1].padStart(2, '0')}:${m[2]}` : '', saida: m ? `${m[3].padStart(2, '0')}:${m[4]}` : '', motivo: 'ESPORADICO FIXO',
-      faltante: '', obs: `DOMINGO (${txt(l[2]) || 'frequência não informada'})${txt(r[3]) ? ' · cadastro: ' + txt(r[3]) : ''}`, inicio: null, fim: null });
+      faltante: '', obs: `DOMINGO (${txt(freqs[i]) || 'frequência não informada'})${obs ? ' · ' + obs : ''}`, inicio: null, fim: null });
   });
   return linhas;
 }
@@ -66,7 +70,9 @@ const ehDomingo = (iso) => !!iso && new Date(iso + 'T12:00:00Z').getUTCDay() ===
 export async function lerDiaCompleto(ler, nome, abas) {
   const l = await lerDia(ler, nome);
   if (!l || !abas || !ehDomingo(dataDaAba(nome))) return l;
-  const d = abas.find((x) => x.trim().toUpperCase() === `DOMINGO ${nome}`);
+  // aceita "DOMINGO dd-mm-aaaa", "dd-mm-aaaa DOMINGO", com traço ou espaços
+  const chave = nome.replace(/-/g, '');
+  const d = abas.find((x) => { const n = x.toUpperCase().replace(/[\s-]/g, ''); return n === `DOMINGO${chave}` || n === `${chave}DOMINGO`; });
   if (!d) return l;
   const dom = await lerDomingo(ler, d);
   return dom?.length ? [...l, ...dom] : l;
