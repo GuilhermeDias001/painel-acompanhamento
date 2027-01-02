@@ -16,9 +16,9 @@ import { montarFarmoOp } from './farmoop.mjs';
 import { sincronizarFarmo } from './farmohist.mjs';
 import { importarLegado } from './legado.mjs';
 import { montarFarmoMapa, completarEnderecos, linhasDoBancoParaMapa } from './farmomapa.mjs';
-import { ingerirDiasFechados, sincronizarPedidos } from './supabase.mjs';
+import { ingerirDiasFechados, sincronizarPedidos, semearQuadro } from './supabase.mjs';
 import { montarMapa, vincularEquipes, montarContratos, montarColaboradores } from './mapa.mjs';
-import { montarQuadro, montarHistorico, nomeDaAba, dataDaAba } from './quadro.mjs';
+import { montarQuadro, montarHistorico, nomeDaAba, dataDaAba, lerDiaCompleto } from './quadro.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 // no GitHub Actions o ci.mjs aponta para uma cópia temporária do token
@@ -390,6 +390,13 @@ try {
       if (process.env.SUPABASE_SECRET) {
         try { console.log(await ingerirDiasFechados(lerNO, abas, dataDaAba(hojeNome), process.env.SUPABASE_SECRET)); }
         catch (e) { console.log(`FALHA ingestão do quadro: ${String(e.message).slice(0, 200)}`); }
+        // Planejamento (02/01/2027): TODA aba de dia futura da planilha vira dia no banco (domingo junta a aba DOMINGO).
+        // Só cria o que ainda não existe; dia já criado não é sobrescrito (para isso há o botão Sincronizar).
+        try {
+          const futuros = {};
+          for (const n of abas) { const d = dataDaAba(n); if (d && d > dataDaAba(hojeNome)) { const l = await lerDiaCompleto(lerNO, n, abas); if (l?.length) futuros[d] = { data: d, linhas: l }; } }
+          console.log(await semearQuadro({ quadro: futuros }, process.env.SUPABASE_SECRET));
+        } catch (e) { console.log(`FALHA planejamentos futuros: ${String(e.message).slice(0, 200)}`); }
         // botão Sincronizar da Operação: a planilha vale (ver sincronizarPedidos)
         try { console.log(await sincronizarPedidos(lerNO, abas, dataDaAba(hojeNome), process.env.SUPABASE_SECRET)); }
         catch (e) { console.log(`FALHA sincronizar: ${String(e.message).slice(0, 200)}`); }

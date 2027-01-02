@@ -39,8 +39,7 @@ export async function semearQuadro(dados, segredo) {
   const t = (await get('painel?select=dados&area=eq.transicao'))[0]?.dados;
   if (!t?.aPartirDe) return 'Quadro no banco: desligado';
   const feitos = [];
-  for (const k of ['hoje', 'planejamento']) {
-    const q = dados.quadro?.[k];
+  for (const q of Object.values(dados.quadro || {})) {
     if (!q?.data || q.data < t.aPartirDe || !q.linhas?.length) continue;
     if ((await get(`quadro_dia?select=dia&dia=eq.${q.data}`)).length) continue;
     const rd = await fetch(`${SUPABASE_URL}/rest/v1/quadro_dia`, { method: 'POST', headers: { ...h, Prefer: 'return=minimal' }, body: JSON.stringify({ dia: q.data, fonte: 'sistema' }) });
