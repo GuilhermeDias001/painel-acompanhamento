@@ -104,3 +104,24 @@ export async function montarHistorico(ler, nomesAbas, hojeIso, cache, dias = 60,
   for (const k of Object.keys(cache)) if (!manter.has(k)) delete cache[k];
   return { linhas: Object.keys(cache).sort().flatMap((k) => cache[k]), dias: Object.keys(cache).length, pendentes: alvo.filter(([, d]) => !cache[d]).length };
 }
+
+// Dias ARQUIVADOS: a aba Historico do Nova Operação tem o status final (o banco pode ter ficado como estava antes das confirmações).
+// Lê A (data), E:F (colaborador, status) e J:N (loja, entrada, saída, motivo, faltante). NUNCA lê a coluna I (Chave Pix).
+export async function historicoArquivado(ler, desde, ate, bloco = 5000) {
+  const porData = new Map();
+  for (let de = 2; de < 200000; de += bloco) {
+    const fim = de + bloco - 1;
+    const [a, b, c] = await Promise.all([ler('Historico', `A${de}:A${fim}`), ler('Historico', `E${de}:F${fim}`), ler('Historico', `J${de}:N${fim}`)]);
+    if (!a.some((l) => txt(l[0]))) break;
+    a.forEach((l, i) => {
+      if (typeof l[0] !== 'number') return;
+      const data = new Date((Math.floor(l[0]) - 25569) * 86400000).toISOString().slice(0, 10);
+      if (data < desde || data >= ate) return;
+      const [colab, status] = b[i].map(txt), [loja, entrada, saida, motivo, faltante] = c[i];
+      if (!txt(loja) || !(colab || txt(faltante))) return;
+      if (!porData.has(data)) porData.set(data, []);
+      porData.get(data).push({ data, loja: txt(loja), colab, entrada: hhmm(entrada), saida: hhmm(saida), status, motivo: txt(motivo), faltante: txt(faltante) });
+    });
+  }
+  return porData;
+}

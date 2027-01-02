@@ -18,7 +18,7 @@ import { importarLegado } from './legado.mjs';
 import { montarFarmoMapa, completarEnderecos, linhasDoBancoParaMapa } from './farmomapa.mjs';
 import { ingerirDiasFechados, sincronizarPedidos, semearQuadro } from './supabase.mjs';
 import { montarMapa, vincularEquipes, montarContratos, montarColaboradores } from './mapa.mjs';
-import { montarQuadro, montarHistorico, nomeDaAba, dataDaAba, lerDiaCompleto } from './quadro.mjs';
+import { montarQuadro, montarHistorico, nomeDaAba, dataDaAba, lerDiaCompleto, historicoArquivado } from './quadro.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 // no GitHub Actions o ci.mjs aponta para uma cópia temporária do token
@@ -421,6 +421,9 @@ try {
             if (lote.length < 1000) break;
           }
           for (const [d, ls] of doBanco) porData.set(d, ls);
+          // 02/01/2027: dia já arquivado na aba Historico vale o Historico (status final); só leitura, nada é gravado no banco
+          try { for (const [d, ls] of await historicoArquivado(lerNO, desde, hojeIso)) porData.set(d, ls); }
+          catch (e) { console.log(`FALHA Historico arquivado: ${String(e.message).slice(0, 160)}`); }
           const datas = [...porData.keys()].filter((d) => d >= desde && d < hojeIso).sort();
           dados.historicoQuadro = { linhas: datas.flatMap((d) => porData.get(d)), dias: datas.length };
           console.log(`historicoQuadro: ${dados.historicoQuadro.dias} dias, ${dados.historicoQuadro.linhas.length} linhas (banco ${doBanco.size} dias + abas ${hq.dias})`);
