@@ -63,10 +63,16 @@ if (process.env.SUPABASE_SECRET) {
   try {
     const hh = { apikey: process.env.SUPABASE_SECRET }; if (process.env.SUPABASE_SECRET.startsWith('eyJ')) hh.Authorization = 'Bearer ' + process.env.SUPABASE_SECRET;
     const todas = async (tab, cols) => { const t = []; for (let o = 0; ; o += 1000) { const r = await fetch(`https://jetujppwmyzyfkaflplj.supabase.co/rest/v1/${tab}?select=${cols}&order=${tab === 'cadastro_pessoa' ? 'chave' : 'criado_em'}&limit=1000&offset=${o}`, { headers: hh }); if (!r.ok) throw new Error(tab + ' HTTP ' + r.status); const l = await r.json(); t.push(...l); if (l.length < 1000) break; } return t; };
+    // cota do Supabase (02/01/2027): só 1 releitura do cadastro por dia; a marca fica em painel.area='snapshot_cadastro'
+    const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), url = 'https://jetujppwmyzyfkaflplj.supabase.co/rest/v1/painel';
+    const marca = await (await fetch(url + '?select=versao&area=eq.snapshot_cadastro', { headers: hh })).json();
+    if (marca[0]?.versao !== hoje) {
     const snap = { geradoEm: new Date().toISOString(), pessoas: await todas('cadastro_pessoa', 'chave,cod,nome,dados,origem,criado_em,atualizado_em'), pendentes: await todas('cadastro_pendente', 'id,origem,nome,duvida,proposta,candidatos,status,decisao,criado_em,decidido_em') };
     const f = join(RAIZ, 'snapshot-cadastro.enc'); const novo = JSON.stringify({ ...snap, geradoEm: undefined });
     let igual = false; try { igual = JSON.stringify({ ...decifrar(readFileSync(f, 'utf8'), CHAVE), geradoEm: undefined }) === novo; } catch { /* primeira vez */ }
     if (!igual) { writeFileSync(f, cifrar(snap, CHAVE)); console.log(`snapshot do cadastro: ${snap.pessoas.length} pessoas, ${snap.pendentes.length} pendentes`); }
+    await fetch(url + '?on_conflict=area', { method: 'POST', headers: { ...hh, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ area: 'snapshot_cadastro', dados: {}, versao: hoje, atualizado_em: new Date().toISOString() }]) });
+    }
   } catch (e) { console.log('FALHA snapshot cadastro: ' + String(e.message).slice(0, 160)); }
   if (s.cadastroImport) {
     try {

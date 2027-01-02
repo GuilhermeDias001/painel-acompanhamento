@@ -1,5 +1,5 @@
 // Backup do banco (Supabase free não tem backup): cópia JSON compactada no OneDrive do Guilherme, pasta "Backups Painel".
-// Roda no Actions (ci.mjs), a cada execução (10 min), mas só grava 1 arquivo por hora cheia de São Paulo: painel-AAAA-MM-DD-HH.json.gz.
+// Roda no Actions (ci.mjs), a cada execução (10 min), mas só grava 1 arquivo a cada 4 horas (horário de São Paulo): painel-AAAA-MM-DD-HH.json.gz.
 // Retenção: tudo das últimas 48 h; antes disso, o último arquivo de cada dia, por 30 dias.
 // Cobre TODAS as tabelas do schema public (descobertas pela API; vale também para tabelas novas) — antes eram só 4 e ficavam de fora Farmo, legado, fichas etc.
 // Confere o tamanho no OneDrive depois de enviar e falha (erro visível no Actions) se algo não bater.
@@ -41,11 +41,13 @@ export async function backupDiario(segredo, accessToken, chaveCi) {
   if (!chaveCi) throw new Error('backup sem CHAVE_CI: não grava arquivo aberto');
   const gh = { Authorization: 'Bearer ' + accessToken };
   const agora = agoraSP();
-  const nome = `painel-${agora.slice(0, 10)}-${agora.slice(11, 13)}.json.gz.enc`;
+  // cota do Supabase (02/01/2027): 1 backup a cada 4 h (00, 04, 08...), antes era de hora em hora
+  const bloco = String(Math.floor(Number(agora.slice(11, 13)) / 4) * 4).padStart(2, '0');
+  const nome = `painel-${agora.slice(0, 10)}-${bloco}.json.gz.enc`;
   const lista = await fetch(`${G}${encodeURIComponent(PASTA)}:/children?$select=name,size&$top=500`, { headers: gh });
   if (!lista.ok && lista.status !== 404) throw new Error('listar pasta de backup HTTP ' + lista.status);
   const existentes = lista.ok ? (await lista.json()).value : [];
-  if (existentes.some((x) => x.name === nome)) return 'backup: desta hora já existe';
+  if (existentes.some((x) => x.name === nome)) return 'backup: deste período já existe';
 
   const h = { apikey: segredo };
   if (segredo.startsWith('eyJ')) h.Authorization = 'Bearer ' + segredo;
